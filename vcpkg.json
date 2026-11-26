@@ -1,0 +1,16 @@
+{
+  "$schema": "https://raw.githubusercontent.com/microsoft/vcpkg-tool/main/docs/vcpkg.schema.json",
+  "name": "win-service-template",
+  "version": "1.0.0",
+  "description": "C++17 Windows service template. The service has no dependencies; GoogleTest is test-only.",
+  "dependencies": [],
+  "features": {
+    "tests": {
+      "description": "Build the unit tests",
+      "dependencies": [
+        "gtest"
+      ]
+    }
+  },
+  "builtin-baseline": "e6d62cc9ce8f8d9687df14521118f2ec3c10ee6a"
+}

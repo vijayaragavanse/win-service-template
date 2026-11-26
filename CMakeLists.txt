@@ -50,9 +50,25 @@ set(WINSVC_GENERATED_DIR "${CMAKE_CURRENT_BINARY_DIR}/generated")
 configure_file(src/version.h.in "${WINSVC_GENERATED_DIR}/version.h" @ONLY)
 
 # ---------------------------------------------------------------------------
+# winsvc_core: pure logic (parsing, state rules, naming). No side effects on
+# the system, so every function is unit-testable.
+# ---------------------------------------------------------------------------
+add_library(winsvc_core STATIC
+    src/core/cli.cpp)
+target_include_directories(winsvc_core PUBLIC src "${WINSVC_GENERATED_DIR}")
+target_link_libraries(winsvc_core PUBLIC winsvc_build_options)
+
+# ---------------------------------------------------------------------------
 # Service executable
 # ---------------------------------------------------------------------------
 add_executable(winsvc
     src/main.cpp)
-target_include_directories(winsvc PRIVATE src "${WINSVC_GENERATED_DIR}")
-target_link_libraries(winsvc PRIVATE winsvc_build_options)
+target_link_libraries(winsvc PRIVATE winsvc_core)
+
+# ---------------------------------------------------------------------------
+# Tests
+# ---------------------------------------------------------------------------
+if(WINSVC_BUILD_TESTS)
+    enable_testing()
+    add_subdirectory(tests)
+endif()
