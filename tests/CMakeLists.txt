@@ -2,10 +2,13 @@
 find_package(GTest CONFIG REQUIRED)
 
 add_executable(winsvc_tests
-    unit/test_cli.cpp)
+    unit/test_cli.cpp
+    unit/test_log_rotation.cpp
+    unit/test_unique_handle.cpp
+    unit/test_file_logger.cpp)
 
 target_link_libraries(winsvc_tests PRIVATE
-    winsvc_core
+    winsvc_runtime
     winsvc_build_options
     GTest::gtest
     GTest::gtest_main)

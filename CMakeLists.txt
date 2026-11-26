@@ -54,16 +54,27 @@ configure_file(src/version.h.in "${WINSVC_GENERATED_DIR}/version.h" @ONLY)
 # the system, so every function is unit-testable.
 # ---------------------------------------------------------------------------
 add_library(winsvc_core STATIC
-    src/core/cli.cpp)
+    src/core/cli.cpp
+    src/core/log_rotation.cpp)
 target_include_directories(winsvc_core PUBLIC src "${WINSVC_GENERATED_DIR}")
 target_link_libraries(winsvc_core PUBLIC winsvc_build_options)
+
+# ---------------------------------------------------------------------------
+# winsvc_runtime: everything that talks to Windows (SCM, Event Log, files,
+# threads). Kept as a library so the unit tests can exercise it too.
+# ---------------------------------------------------------------------------
+add_library(winsvc_runtime STATIC
+    src/win/win_util.cpp
+    src/win/file_logger.cpp
+    src/win/logger.cpp)
+target_link_libraries(winsvc_runtime PUBLIC winsvc_core shell32 ole32)
 
 # ---------------------------------------------------------------------------
 # Service executable
 # ---------------------------------------------------------------------------
 add_executable(winsvc
     src/main.cpp)
-target_link_libraries(winsvc PRIVATE winsvc_core)
+target_link_libraries(winsvc PRIVATE winsvc_runtime)
 
 # ---------------------------------------------------------------------------
 # Tests
