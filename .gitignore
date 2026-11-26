@@ -1,0 +1,17 @@
+# Build output
+/build/
+/out/
+/vcpkg_installed/
+
+# IDE
+/.vs/
+*.user
+CMakeUserPresets.json
+
+# Python
+__pycache__/
+*.pyc
+
+# Crash dumps / logs produced while testing
+*.dmp
+*.log
