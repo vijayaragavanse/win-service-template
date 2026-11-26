@@ -275,5 +275,7 @@ Windows 11 Pro, build 26300, VS 2022 17.14:
   message table.
 * The service token runs as `NT SERVICE\WinSvcTemplate` with
   `SeChangeNotifyPrivilege` as its only required privilege (`sc qprivs`).
+* An exe under `C:\Users\<user>\...` installs fine, but `StartServiceW` fails with
+  access denied (5): the virtual account cannot read the profile folder.
 * `WaitToKillServiceTimeout` = 5000, `HiberbootEnabled` = 1,
   `ServicesPipeTimeout` not set.

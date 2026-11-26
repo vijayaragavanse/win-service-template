@@ -160,7 +160,7 @@ Remove the LocalDumps key when you are done.
 
 | Symptom | Likely cause |
 |---|---|
-| `start` fails right away (e.g. access denied) | the exe is in a folder `NT SERVICE\WinSvcTemplate` cannot read (e.g. under `C:\Users\<you>`). Install from `C:\Program Files\...` or a build folder outside your profile |
+| `start` fails right away with access denied (5) (observed) | the exe is in a folder `NT SERVICE\WinSvcTemplate` cannot read (e.g. under `C:\Users\<you>`). Install from `C:\Program Files\...` or a build folder outside your profile |
 | `uninstall` → 1072 "marked for deletion" | a handle to the service is open; close `services.msc`, Process Explorer, etc. |
 | No log file, Event Log warning "log file unavailable" | the folder ACL was changed; reinstall or grant the service account write access |
 | `--service` from a prompt → 1063 | expected: only the SCM may use `--service`; use `--console` |
