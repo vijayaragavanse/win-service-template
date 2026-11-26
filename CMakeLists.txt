@@ -60,20 +60,53 @@ target_include_directories(winsvc_core PUBLIC src "${WINSVC_GENERATED_DIR}")
 target_link_libraries(winsvc_core PUBLIC winsvc_build_options)
 
 # ---------------------------------------------------------------------------
+# Event Log message table: mc.exe (Windows SDK, next to rc.exe) compiles
+# messages.mc into messages.h (IDs) + messages.rc/MSG00409.bin (resource).
+# ---------------------------------------------------------------------------
+set(_mc_hints "")
+cmake_host_system_information(RESULT _kits_root QUERY WINDOWS_REGISTRY
+    "HKLM/SOFTWARE/Microsoft/Windows Kits/Installed Roots" VALUE "KitsRoot10")
+if(_kits_root AND CMAKE_VS_WINDOWS_TARGET_PLATFORM_VERSION)
+    list(APPEND _mc_hints "${_kits_root}/bin/${CMAKE_VS_WINDOWS_TARGET_PLATFORM_VERSION}/x64")
+endif()
+if(CMAKE_RC_COMPILER)   # Ninja/NMake generators give a full path to rc.exe
+    get_filename_component(_rc_dir "${CMAKE_RC_COMPILER}" DIRECTORY)
+    list(APPEND _mc_hints "${_rc_dir}")
+endif()
+find_program(WINSVC_MC_COMPILER NAMES mc HINTS ${_mc_hints} REQUIRED)
+message(STATUS "Message compiler: ${WINSVC_MC_COMPILER}")
+set(_mc_outputs
+    "${WINSVC_GENERATED_DIR}/messages.h"
+    "${WINSVC_GENERATED_DIR}/messages.rc"
+    "${WINSVC_GENERATED_DIR}/MSG00409.bin")
+add_custom_command(
+    OUTPUT ${_mc_outputs}
+    COMMAND "${WINSVC_MC_COMPILER}" -h "${WINSVC_GENERATED_DIR}" -r "${WINSVC_GENERATED_DIR}"
+            "${CMAKE_CURRENT_SOURCE_DIR}/src/res/messages.mc"
+    DEPENDS src/res/messages.mc
+    COMMENT "Compiling Event Log message table (mc.exe)"
+    VERBATIM)
+add_custom_target(winsvc_messages DEPENDS ${_mc_outputs})
+
+# ---------------------------------------------------------------------------
 # winsvc_runtime: everything that talks to Windows (SCM, Event Log, files,
 # threads). Kept as a library so the unit tests can exercise it too.
 # ---------------------------------------------------------------------------
 add_library(winsvc_runtime STATIC
     src/win/win_util.cpp
     src/win/file_logger.cpp
-    src/win/logger.cpp)
-target_link_libraries(winsvc_runtime PUBLIC winsvc_core shell32 ole32)
+    src/win/logger.cpp
+    src/win/event_log.cpp)
+target_link_libraries(winsvc_runtime PUBLIC winsvc_core advapi32 shell32 ole32)
+add_dependencies(winsvc_runtime winsvc_messages)
 
 # ---------------------------------------------------------------------------
 # Service executable
 # ---------------------------------------------------------------------------
 add_executable(winsvc
-    src/main.cpp)
+    src/main.cpp
+    src/res/version.rc)   # includes the generated messages.rc
+add_dependencies(winsvc winsvc_messages)
 target_link_libraries(winsvc PRIVATE winsvc_runtime)
 
 # ---------------------------------------------------------------------------

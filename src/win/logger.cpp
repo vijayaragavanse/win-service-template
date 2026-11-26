@@ -28,6 +28,31 @@ void Logger::EnableConsole(bool enabled)
     console_ = enabled;
 }
 
+void Logger::OpenEventLog(const wchar_t* sourceName)
+{
+    auto writer = std::make_unique<EventLogWriter>(sourceName);
+    std::lock_guard lock(mutex_);
+    eventLog_ = std::move(writer);
+}
+
+void Logger::Event(LogLevel level, DWORD eventId, const std::wstring& text,
+                   std::initializer_list<std::wstring> inserts)
+{
+    Log(level, text);
+
+    EventLogWriter* writer = nullptr;
+    {
+        std::lock_guard lock(mutex_);
+        writer = eventLog_.get();
+    }
+    if (!writer)
+        return;
+    const WORD type = level == LogLevel::Error     ? EVENTLOG_ERROR_TYPE
+                      : level == LogLevel::Warning ? EVENTLOG_WARNING_TYPE
+                                                   : EVENTLOG_INFORMATION_TYPE;
+    writer->Write(type, eventId, inserts);
+}
+
 void Logger::Log(LogLevel level, const std::wstring& message)
 {
     FileLogger* file = nullptr;
