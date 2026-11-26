@@ -94,11 +94,8 @@ jobs:
   smoke-test:
     # GitHub-hosted Windows runners run as administrator, so the real
     # install/start/stop/uninstall cycle can run here.
-    # continue-on-error until this job has been seen passing on GitHub;
-    # remove that line afterwards so a failure turns the build red.
     runs-on: windows-2022
     needs: build-and-test
-    continue-on-error: true
     steps:
       - uses: actions/checkout@v4
 
