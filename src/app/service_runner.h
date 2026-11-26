@@ -17,12 +17,21 @@
 
 namespace winsvc {
 
+// Non-Virtual Interface idiom: default arguments live on the non-virtual
+// Report(), because defaults on a virtual function are picked by the static
+// type of the call and are not inherited by overrides.
 class StatusReporter
 {
 public:
     virtual ~StatusReporter() = default;
-    // `state` is a SERVICE_* state; the reporter manages checkpoints.
-    virtual void Report(DWORD state, DWORD waitHintMs = 0, DWORD exitCode = NO_ERROR) = 0;
+    // `state` is a SERVICE_* state; the implementation manages checkpoints.
+    void Report(DWORD state, DWORD waitHintMs = 0, DWORD exitCode = NO_ERROR)
+    {
+        DoReport(state, waitHintMs, exitCode);
+    }
+
+private:
+    virtual void DoReport(DWORD state, DWORD waitHintMs, DWORD exitCode) = 0;
 };
 
 struct RunnerConfig

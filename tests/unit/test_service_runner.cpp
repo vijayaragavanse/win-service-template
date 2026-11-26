@@ -23,14 +23,15 @@ struct Reported
 
 class FakeReporter : public StatusReporter
 {
-public:
-    void Report(DWORD state, DWORD waitHintMs, DWORD exitCode) override
+private:
+    void DoReport(DWORD state, DWORD waitHintMs, DWORD exitCode) override
     {
         std::lock_guard lock(mutex_);
         reports_.push_back({state, waitHintMs, exitCode});
         cv_.notify_all();
     }
 
+public:
     // Waits until `state` has been reported at least once.
     bool WaitFor(DWORD state, std::chrono::milliseconds timeout = 2s)
     {

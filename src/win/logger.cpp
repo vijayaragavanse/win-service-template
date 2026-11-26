@@ -67,8 +67,13 @@ void Logger::Log(LogLevel level, const std::wstring& message)
     if (file)
         file->Write(level, message);
     if (console)
-        std::fwprintf(level >= LogLevel::Warning ? stderr : stdout, L"[%-5ls] %ls\n", LogLevelName(level),
-                      message.c_str());
+    {
+        FILE* out = level >= LogLevel::Warning ? stderr : stdout;
+        std::fwprintf(out, L"[%-5ls] %ls\n", LogLevelName(level), message.c_str());
+        // Redirected stdout is fully buffered by the CRT; flush so output is
+        // not lost if the process is killed while being debugged.
+        std::fflush(out);
+    }
 }
 
 bool Logger::Flush()

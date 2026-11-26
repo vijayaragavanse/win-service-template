@@ -12,6 +12,7 @@
 
 #include <cwchar>
 #include <iterator>
+#include <optional>
 #include <vector>
 
 namespace winsvc {
@@ -66,38 +67,66 @@ DWORD QueryStatus(SC_HANDLE svc, SERVICE_STATUS_PROCESS& status)
     return NO_ERROR;
 }
 
-// Polls until the service leaves `pendingState`, following the checkpoint /
-// wait-hint contract. On return `status` holds the last observed status.
-DWORD WaitWhilePending(SC_HANDLE svc, DWORD pendingState, SERVICE_STATUS_PROCESS& status)
-{
-    DWORD rc = QueryStatus(svc, status);
-    if (rc != NO_ERROR)
-        return Fail(L"QueryServiceStatusEx", rc);
+// How long a service may stay in its old state after ControlService returned.
+// ControlService only waits for HandlerEx to return; a service that queues the
+// request (like this one) reports the pending state a moment later.
+constexpr ULONGLONG kStateChangeGraceMs = 5'000;
 
-    PendingWaitMonitor monitor(::GetTickCount64(), status.dwCheckPoint, kOverallWaitLimitMs);
-    while (status.dwCurrentState == pendingState)
+// Polls until the service reaches `targetState` (or STOPPED, e.g. a failed
+// start). While it is in `pendingState` the checkpoint / wait-hint contract
+// applies. On return `status` holds the last observed status; the caller
+// checks dwCurrentState.
+DWORD WaitForState(SC_HANDLE svc, DWORD pendingState, DWORD targetState, SERVICE_STATUS_PROCESS& status)
+{
+    const ULONGLONG start = ::GetTickCount64();
+    std::optional<PendingWaitMonitor> monitor; // created when the pending state is first seen
+    DWORD lastPrinted = MAXDWORD;
+
+    for (;;)
     {
-        const auto d = monitor.Update(::GetTickCount64(), status.dwCheckPoint, status.dwWaitHint);
-        if (d.verdict == PendingWaitMonitor::Verdict::TimedOut)
-        {
-            std::fwprintf(stderr, L"error: service stopped reporting progress (checkpoint %lu, wait hint %lu ms)\n",
-                          status.dwCheckPoint, status.dwWaitHint);
-            return ERROR_SERVICE_REQUEST_TIMEOUT;
-        }
-        if (d.verdict == PendingWaitMonitor::Verdict::Overdue)
-        {
-            std::fwprintf(stderr, L"error: service still %ls after %llu s\n",
-                          ServiceStateName(pendingState).c_str(), kOverallWaitLimitMs / 1000);
-            return ERROR_SERVICE_REQUEST_TIMEOUT;
-        }
-        std::fwprintf(stdout, L"  %ls (checkpoint %lu, wait hint %lu ms)\n", ServiceStateName(pendingState).c_str(),
-                      status.dwCheckPoint, status.dwWaitHint);
-        ::Sleep(d.sleepMs); // client-side polling is fine here; this is a CLI, not the service
-        rc = QueryStatus(svc, status);
+        const DWORD rc = QueryStatus(svc, status);
         if (rc != NO_ERROR)
             return Fail(L"QueryServiceStatusEx", rc);
+
+        const DWORD state = status.dwCurrentState;
+        if (state == targetState || state == SERVICE_STOPPED)
+            return NO_ERROR;
+
+        const ULONGLONG now = ::GetTickCount64();
+        DWORD sleepMs = PendingWaitMonitor::kMinPollMs;
+        if (state == pendingState)
+        {
+            if (!monitor)
+                monitor.emplace(now, status.dwCheckPoint, kOverallWaitLimitMs);
+            const auto d = monitor->Update(now, status.dwCheckPoint, status.dwWaitHint);
+            if (d.verdict == PendingWaitMonitor::Verdict::TimedOut)
+            {
+                std::fwprintf(stderr, L"error: service stopped reporting progress (checkpoint %lu, wait hint %lu ms)\n",
+                              status.dwCheckPoint, status.dwWaitHint);
+                return ERROR_SERVICE_REQUEST_TIMEOUT;
+            }
+            if (d.verdict == PendingWaitMonitor::Verdict::Overdue)
+            {
+                std::fwprintf(stderr, L"error: service still %ls after %llu s\n", ServiceStateName(state).c_str(),
+                              kOverallWaitLimitMs / 1000);
+                return ERROR_SERVICE_REQUEST_TIMEOUT;
+            }
+            sleepMs = d.sleepMs;
+            if (status.dwCheckPoint != lastPrinted) // print progress, not every poll
+            {
+                lastPrinted = status.dwCheckPoint;
+                std::fwprintf(stdout, L"  %ls (checkpoint %lu, wait hint %lu ms)\n", ServiceStateName(state).c_str(),
+                              status.dwCheckPoint, status.dwWaitHint);
+            }
+        }
+        else if (now - start > kStateChangeGraceMs)
+        {
+            // Still in the old state (or an unexpected one) after the grace period.
+            std::fwprintf(stderr, L"error: service did not react; it is still %ls\n", ServiceStateName(state).c_str());
+            return ERROR_SERVICE_REQUEST_TIMEOUT;
+        }
+        ::Sleep(sleepMs); // client-side polling is fine here; this is a CLI, not the service
     }
-    return NO_ERROR;
 }
 
 // The exit code a stopped service reported, decoded.
@@ -128,7 +157,7 @@ DWORD ControlAndWait(DWORD access, DWORD control, DWORD pendingState, DWORD targ
     }
 
     SERVICE_STATUS_PROCESS status{};
-    rc = WaitWhilePending(svc.get(), pendingState, status);
+    rc = WaitForState(svc.get(), pendingState, targetState, status);
     if (rc != NO_ERROR)
         return rc;
     if (status.dwCurrentState != targetState)
@@ -355,7 +384,7 @@ DWORD UninstallService()
         if (!::ControlService(svc.get(), SERVICE_CONTROL_STOP, &ss) && ::GetLastError() != ERROR_SERVICE_NOT_ACTIVE)
             Fail(L"ControlService(STOP)", ::GetLastError());
         else
-            WaitWhilePending(svc.get(), SERVICE_STOP_PENDING, status);
+            WaitForState(svc.get(), SERVICE_STOP_PENDING, SERVICE_STOPPED, status);
     }
 
     // DeleteService only *marks* the service for deletion. The SCM removes it
@@ -388,9 +417,10 @@ DWORD StartServiceAndWait(const std::vector<std::wstring>& args)
     if (rc != NO_ERROR)
         return rc;
 
-    // These strings arrive in ServiceMain(argc, argv). The SCM supplies the
-    // service name as argv[0], so we pass only our own arguments. (verify:
-    // see docs/LIFECYCLE.md - checked empirically on Windows 11.)
+    // These strings arrive in ServiceMain(argc, argv). The SCM prepends the
+    // service name as argv[0], so we pass only our own arguments (observed on
+    // Windows 11: StartServiceW(2, {"--slow-stop", "2500"}) -> argc 3).
+    // A recovery restart passes no arguments, so test hooks never repeat.
     std::vector<LPCWSTR> argv;
     for (const auto& a : args)
         argv.push_back(a.c_str());
@@ -406,7 +436,7 @@ DWORD StartServiceAndWait(const std::vector<std::wstring>& args)
     }
 
     SERVICE_STATUS_PROCESS status{};
-    rc = WaitWhilePending(svc.get(), SERVICE_START_PENDING, status);
+    rc = WaitForState(svc.get(), SERVICE_START_PENDING, SERVICE_RUNNING, status);
     if (rc != NO_ERROR)
         return rc;
     if (status.dwCurrentState != SERVICE_RUNNING)

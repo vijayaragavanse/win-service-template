@@ -8,6 +8,7 @@
 
 #include "core/cli.h"
 #include "version.h"
+#include "win/service_host.h"
 #include "win/service_manager.h"
 
 #include <windows.h>
@@ -49,8 +50,10 @@ int wmain(int argc, wchar_t* argv[])
         return static_cast<int>(ContinueServiceAndWait());
     case Command::Status:
         return static_cast<int>(PrintServiceStatus());
-    default:
-        std::fwprintf(stderr, L"error: command not implemented yet\n");
-        return ERROR_CALL_NOT_IMPLEMENTED;
+    case Command::Console:
+        return RunAsConsole(cl.runtime);
+    case Command::Service:
+        return RunAsService();
     }
+    return ERROR_INVALID_PARAMETER; // unreachable: every Command is handled above
 }

@@ -104,7 +104,8 @@ add_library(winsvc_runtime STATIC
     src/win/event_log.cpp
     src/win/service_manager.cpp
     src/app/worker.cpp
-    src/app/service_runner.cpp)
+    src/app/service_runner.cpp
+    src/win/service_host.cpp)
 target_link_libraries(winsvc_runtime PUBLIC winsvc_core advapi32 shell32 ole32)
 add_dependencies(winsvc_runtime winsvc_messages)
 
