@@ -7,7 +7,11 @@ add_executable(winsvc_tests
     unit/test_unique_handle.cpp
     unit/test_file_logger.cpp
     unit/test_pending_wait.cpp
-    unit/test_service_names.cpp)
+    unit/test_service_names.cpp
+    unit/test_status_tracker.cpp
+    unit/test_control_queue_and_stop_policy.cpp
+    unit/test_worker.cpp
+    unit/test_service_runner.cpp)
 
 target_link_libraries(winsvc_tests PRIVATE
     winsvc_runtime
