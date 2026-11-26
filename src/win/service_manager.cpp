@@ -289,6 +289,28 @@ DWORD PrepareLogDirectory(const std::wstring& dir)
     return NO_ERROR;
 }
 
+// True if `path` is below %USERPROFILE% (where profile ACLs typically keep
+// other accounts, including virtual service accounts, out).
+bool IsUnderUserProfile(const std::wstring& path)
+{
+    wchar_t profile[MAX_PATH + 1] = {};
+    const DWORD len = ::GetEnvironmentVariableW(L"USERPROFILE", profile, MAX_PATH + 1);
+    if (len == 0 || len > MAX_PATH)
+        return false;
+    // Compare the long, canonical form of both paths (8.3 names like VIJAYA~1 differ textually).
+    auto canonical = [](const std::wstring& p) {
+        std::wstring out(32'768, L'\0');
+        const DWORD n = ::GetLongPathNameW(p.c_str(), out.data(), static_cast<DWORD>(out.size()));
+        out.resize(n > 0 && n < out.size() ? n : 0);
+        return out.empty() ? p : out;
+    };
+    const std::wstring root = canonical(profile) + L"\\";
+    const std::wstring full = canonical(path);
+    return full.size() > root.size() &&
+           ::CompareStringOrdinal(full.c_str(), static_cast<int>(root.size()), root.c_str(),
+                                  static_cast<int>(root.size()), TRUE) == CSTR_EQUAL;
+}
+
 } // namespace
 
 std::wstring DefaultLogDirectory()
@@ -308,6 +330,13 @@ DWORD InstallService(const InstallConfig& config)
     // Quoted path: without quotes, "C:\Program Files\App\winsvc.exe" could make
     // Windows try "C:\Program.exe" first (the "unquoted service path" weakness).
     const std::wstring commandLine = L"\"" + exe + L"\" --service";
+
+    if (IsUnderUserProfile(exe))
+        std::fwprintf(stderr,
+                      L"warning: %ls is inside a user profile. The service account %ls usually\n"
+                      L"         cannot read it there, and 'start' will fail with access denied (5).\n"
+                      L"         Copy winsvc.exe to e.g. C:\\Program Files\\%ls and install from there.\n",
+                      exe.c_str(), kServiceAccount, kProductDirName);
 
     UniqueServiceHandle scm = OpenScm(SC_MANAGER_CONNECT | SC_MANAGER_CREATE_SERVICE);
     if (!scm)
@@ -432,6 +461,11 @@ DWORD StartServiceAndWait(const std::vector<std::wstring>& args)
             std::fwprintf(stderr, L"error: service is already running (1056)\n");
         else
             Fail(L"StartServiceW", rc);
+        if (rc == ERROR_ACCESS_DENIED)
+            std::fwprintf(stderr, L"hint: if this prompt is elevated, the service account %ls probably cannot read\n"
+                                  L"      the executable. Install from a folder such as C:\\Program Files\\%ls\n"
+                                  L"      (not from a user profile), then run install again.\n",
+                          kServiceAccount, kProductDirName);
         return rc;
     }
 

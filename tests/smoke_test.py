@@ -230,6 +230,17 @@ def main() -> int:
     if not args.exe.is_file():
         print(f"ERROR: {args.exe} not found. Build first: cmake --build --preset debug")
         return 2
+    try:
+        args.exe.resolve().relative_to(Path.home().resolve())
+        print(
+            f"ERROR: {args.exe} is inside your user profile ({Path.home()}).\n"
+            f"The service account NT SERVICE\\{SERVICE} cannot read it there, so 'start' would fail\n"
+            "with access denied (5). Build or copy the repository outside your profile\n"
+            r"(e.g. C:\src\win-service-template) or pass --exe with a path outside it."
+        )
+        return 2
+    except ValueError:
+        pass  # not under the profile: good
 
     test = SmokeTest(args.exe.resolve())
     print(f"Testing {test.exe}")
