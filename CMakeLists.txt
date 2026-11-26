@@ -41,9 +41,26 @@ target_compile_definitions(winsvc_build_options INTERFACE
     UNICODE _UNICODE
     WIN32_LEAN_AND_MEAN NOMINMAX
     _WIN32_WINNT=0x0A00          # Windows 10 / Server 2016 and later
-    $<$<BOOL:${WINSVC_ENABLE_TEST_HOOKS}>:WINSVC_ENABLE_TEST_HOOKS=1>)
+    $<$<BOOL:${WINSVC_ENABLE_TEST_HOOKS}>:WINSVC_ENABLE_TEST_HOOKS=1>
+    # ASan enables STL container annotations; GoogleTest from vcpkg is built
+    # without them, which the linker rejects (LNK2038 annotate_string/vector).
+    $<$<BOOL:${WINSVC_ENABLE_ASAN}>:_DISABLE_VECTOR_ANNOTATION _DISABLE_STRING_ANNOTATION>)
 target_link_options(winsvc_build_options INTERFACE
     $<$<CONFIG:Release>:/DEBUG /OPT:REF /OPT:ICF>)
+
+# With ASan, MSVC links the ASan runtime as a DLL (also with the static CRT).
+# Copy it next to an executable so it runs outside a Developer prompt.
+function(winsvc_copy_asan_runtime target)
+    if(WINSVC_ENABLE_ASAN)
+        get_filename_component(_cl_dir "${CMAKE_CXX_COMPILER}" DIRECTORY)
+        set(_asan_dll "${_cl_dir}/clang_rt.asan_dynamic-x86_64.dll")
+        if(EXISTS "${_asan_dll}")
+            add_custom_command(TARGET ${target} POST_BUILD
+                COMMAND ${CMAKE_COMMAND} -E copy_if_different "${_asan_dll}" "$<TARGET_FILE_DIR:${target}>"
+                VERBATIM)
+        endif()
+    endif()
+endfunction()
 
 # Generated headers (version.h, messages.h) live here.
 set(WINSVC_GENERATED_DIR "${CMAKE_CURRENT_BINARY_DIR}/generated")
@@ -116,6 +133,11 @@ add_executable(winsvc
     src/main.cpp
     src/res/version.rc)   # includes the generated messages.rc
 add_dependencies(winsvc winsvc_messages)
+
+# Visual Studio: F5 runs the service in console mode.
+set_target_properties(winsvc PROPERTIES VS_DEBUGGER_COMMAND_ARGUMENTS "--console")
+set_property(DIRECTORY PROPERTY VS_STARTUP_PROJECT winsvc)
+winsvc_copy_asan_runtime(winsvc)
 target_link_libraries(winsvc PRIVATE winsvc_runtime)
 
 # ---------------------------------------------------------------------------

@@ -19,6 +19,8 @@ target_link_libraries(winsvc_tests PRIVATE
     GTest::gtest
     GTest::gtest_main)
 
+winsvc_copy_asan_runtime(winsvc_tests)
+
 include(GoogleTest)
 # PRE_TEST: discover test names when ctest runs, not at build time. Keeps the
 # build working even if the test binary cannot run on the build machine.
