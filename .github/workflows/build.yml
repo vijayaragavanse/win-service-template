@@ -1,0 +1,115 @@
+name: build
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+env:
+  # Pinned in vcpkg.json via builtin-baseline; we clone vcpkg ourselves because
+  # the runner's preinstalled copy may be older than that baseline.
+  VCPKG_ROOT: ${{ github.workspace }}/../vcpkg
+  VCPKG_DEFAULT_BINARY_CACHE: ${{ github.workspace }}/../vcpkg-cache
+  VCPKG_DISABLE_METRICS: 1
+
+jobs:
+  build-and-test:
+    # Pinned (not windows-latest) so the image keeps Visual Studio 2022,
+    # which the "Visual Studio 17 2022" generator in CMakePresets.json needs.
+    runs-on: windows-2022
+    strategy:
+      fail-fast: false
+      matrix:
+        config: [debug, release]
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Set up vcpkg
+        shell: pwsh
+        run: |
+          git clone --quiet https://github.com/microsoft/vcpkg "$env:VCPKG_ROOT"
+          & "$env:VCPKG_ROOT/bootstrap-vcpkg.bat" -disableMetrics
+          New-Item -ItemType Directory -Force "$env:VCPKG_DEFAULT_BINARY_CACHE" | Out-Null
+
+      - name: Cache vcpkg binaries (GoogleTest)
+        uses: actions/cache@v4
+        with:
+          path: ${{ env.VCPKG_DEFAULT_BINARY_CACHE }}
+          key: vcpkg-${{ runner.os }}-${{ hashFiles('vcpkg.json', 'triplets/**') }}
+
+      - name: Configure
+        run: cmake --preset vs2022-x64
+
+      - name: Build
+        run: cmake --build --preset ${{ matrix.config }}
+
+      - name: Unit tests
+        run: ctest --preset ${{ matrix.config }}
+
+      - name: Upload binaries
+        if: matrix.config == 'release'
+        uses: actions/upload-artifact@v4
+        with:
+          name: winsvc-release
+          path: |
+            build/vs2022-x64/Release/winsvc.exe
+            build/vs2022-x64/Release/winsvc.pdb
+
+  hooks-off:
+    # The shipping configuration: test hooks compiled out.
+    runs-on: windows-2022
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Set up vcpkg
+        shell: pwsh
+        run: |
+          git clone --quiet https://github.com/microsoft/vcpkg "$env:VCPKG_ROOT"
+          & "$env:VCPKG_ROOT/bootstrap-vcpkg.bat" -disableMetrics
+          New-Item -ItemType Directory -Force "$env:VCPKG_DEFAULT_BINARY_CACHE" | Out-Null
+
+      - name: Cache vcpkg binaries (GoogleTest)
+        uses: actions/cache@v4
+        with:
+          path: ${{ env.VCPKG_DEFAULT_BINARY_CACHE }}
+          key: vcpkg-${{ runner.os }}-${{ hashFiles('vcpkg.json', 'triplets/**') }}
+
+      - name: Configure (WINSVC_ENABLE_TEST_HOOKS=OFF)
+        run: cmake --preset vs2022-x64 -B build/hooks-off -DWINSVC_ENABLE_TEST_HOOKS=OFF
+
+      - name: Build
+        run: cmake --build build/hooks-off --config Release
+
+      - name: Unit tests
+        run: ctest --test-dir build/hooks-off -C Release --output-on-failure
+
+  smoke-test:
+    # GitHub-hosted Windows runners run as administrator, so the real
+    # install/start/stop/uninstall cycle can run here.
+    # continue-on-error until this job has been seen passing on GitHub;
+    # remove that line afterwards so a failure turns the build red.
+    runs-on: windows-2022
+    needs: build-and-test
+    continue-on-error: true
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Build (service only, no vcpkg needed)
+        run: |
+          cmake --preset vs2022-x64-notests
+          cmake --build --preset notests-debug
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+
+      - name: Smoke test
+        run: python tests/smoke_test.py --exe build/vs2022-x64-notests/Debug/winsvc.exe

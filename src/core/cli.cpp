@@ -94,6 +94,15 @@ bool ParseUInt32(std::wstring_view text, std::uint32_t& out)
 std::optional<RuntimeOptions> ParseRuntimeOptions(const std::vector<std::wstring>& args,
                                                   std::wstring& error)
 {
+#if !defined(WINSVC_ENABLE_TEST_HOOKS)
+    // Shipping build: there are no runtime options at all.
+    if (!args.empty())
+    {
+        error = L"unknown option '" + args[0] + L"' (test hooks are disabled in this build)";
+        return std::nullopt;
+    }
+    return RuntimeOptions{};
+#else
     RuntimeOptions options;
     bool seenCrash = false, seenSlow = false, seenWait = false;
 
@@ -101,10 +110,6 @@ std::optional<RuntimeOptions> ParseRuntimeOptions(const std::vector<std::wstring
     {
         const std::wstring option = ToLowerAscii(args[i]);
 
-#if !defined(WINSVC_ENABLE_TEST_HOOKS)
-        error = L"unknown option '" + args[i] + L"' (test hooks are disabled in this build)";
-        return std::nullopt;
-#else
         if (option == L"--crash-after")
         {
             if (seenCrash)
@@ -142,9 +147,9 @@ std::optional<RuntimeOptions> ParseRuntimeOptions(const std::vector<std::wstring
             error = L"unknown option '" + args[i] + L"'";
             return std::nullopt;
         }
-#endif
     }
     return options;
+#endif
 }
 
 ParseResult ParseCommandLine(const std::vector<std::wstring>& args)
