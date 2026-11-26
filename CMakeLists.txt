@@ -55,7 +55,9 @@ configure_file(src/version.h.in "${WINSVC_GENERATED_DIR}/version.h" @ONLY)
 # ---------------------------------------------------------------------------
 add_library(winsvc_core STATIC
     src/core/cli.cpp
-    src/core/log_rotation.cpp)
+    src/core/log_rotation.cpp
+    src/core/pending_wait.cpp
+    src/core/service_names.cpp)
 target_include_directories(winsvc_core PUBLIC src "${WINSVC_GENERATED_DIR}")
 target_link_libraries(winsvc_core PUBLIC winsvc_build_options)
 
@@ -96,7 +98,8 @@ add_library(winsvc_runtime STATIC
     src/win/win_util.cpp
     src/win/file_logger.cpp
     src/win/logger.cpp
-    src/win/event_log.cpp)
+    src/win/event_log.cpp
+    src/win/service_manager.cpp)
 target_link_libraries(winsvc_runtime PUBLIC winsvc_core advapi32 shell32 ole32)
 add_dependencies(winsvc_runtime winsvc_messages)
 

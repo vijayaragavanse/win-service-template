@@ -5,7 +5,9 @@ add_executable(winsvc_tests
     unit/test_cli.cpp
     unit/test_log_rotation.cpp
     unit/test_unique_handle.cpp
-    unit/test_file_logger.cpp)
+    unit/test_file_logger.cpp
+    unit/test_pending_wait.cpp
+    unit/test_service_names.cpp)
 
 target_link_libraries(winsvc_tests PRIVATE
     winsvc_runtime

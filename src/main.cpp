@@ -8,6 +8,7 @@
 
 #include "core/cli.h"
 #include "version.h"
+#include "win/service_manager.h"
 
 #include <windows.h>
 
@@ -34,6 +35,20 @@ int wmain(int argc, wchar_t* argv[])
     case Command::Help:
         std::fwprintf(stdout, L"winsvc %ls\n\n%ls", WINSVC_VERSION_WSTRING, UsageText().c_str());
         return 0;
+    case Command::Install:
+        return static_cast<int>(InstallService({cl.preshutdownTimeoutMs}));
+    case Command::Uninstall:
+        return static_cast<int>(UninstallService());
+    case Command::Start:
+        return static_cast<int>(StartServiceAndWait(cl.forwardedArgs));
+    case Command::Stop:
+        return static_cast<int>(StopServiceAndWait());
+    case Command::Pause:
+        return static_cast<int>(PauseServiceAndWait());
+    case Command::Continue:
+        return static_cast<int>(ContinueServiceAndWait());
+    case Command::Status:
+        return static_cast<int>(PrintServiceStatus());
     default:
         std::fwprintf(stderr, L"error: command not implemented yet\n");
         return ERROR_CALL_NOT_IMPLEMENTED;
